@@ -1,0 +1,45 @@
+@startuml deployment-view-uc3-central-compute
+skin rose
+skinparam backgroundColor #FEFEFE
+left to right direction
+
+node "Legacy ECU 1" as ECU1
+node "Legacy ECU 2" as ECU2
+node "Legacy ECU N" as ECUN
+cloud "CAN bus" as CAN
+
+node "Zonal Controller\nAUTOSAR Classic" as Zonal {
+    component "CAN interface" as CANInterface
+    component "CAN-to-Ethernet routing\n(PduR path, assumed)" as PduR
+}
+
+cloud "Ethernet" as ETH
+
+node "Central Compute" as Central {
+    component "Ethernet interface" as ETHInterface
+    component "DDS Gateway\nEthernet-to-DDS translation" as Gateway
+    rectangle "Connext Micro\nDDS DataWriter" as Writer
+    rectangle "DDS topic" as Topic
+    rectangle "Connext Micro\nDDS DataReader" as Reader
+    component "Central Compute application" as Application
+}
+
+ECU1 <--> CAN : CAN messages
+ECU2 <--> CAN : CAN messages
+ECUN <--> CAN : CAN messages
+CAN --> CANInterface : CAN frames
+CANInterface --> PduR : CAN PDUs / signals
+PduR --> ETH : routed Ethernet data
+ETH --> ETHInterface : Ethernet data
+ETHInterface --> Gateway : signal-based data
+Gateway --> Writer : translate and publish
+Writer --> Topic : DDS sample
+Topic --> Reader : DDS sample
+Reader --> Application : typed data
+
+note bottom of Zonal
+  UC_3 places the DDS Gateway at the destination.
+  The exact CAN-to-Ethernet routing mechanism
+  and representation are integration assumptions.
+end note
+@enduml

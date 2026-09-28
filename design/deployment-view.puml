@@ -1,0 +1,36 @@
+@startuml deployment-view
+skin rose
+skinparam backgroundColor #FEFEFE
+left to right direction
+
+node "Legacy ECU 1" as ECU1
+node "Legacy ECU 2" as ECU2
+node "Legacy ECU N" as ECUN
+cloud "CAN bus" as CAN
+
+node "Zonal Controller\nAUTOSAR Classic" as Zonal {
+    component "CAN interface\nAUTOSAR COM" as COM
+    component "CAN-DDS Gateway\nDdsCdd" as Gateway
+    rectangle "Connext Micro\nDDS DataWriter" as Writer
+    rectangle "Connext Micro\nDDS DataReader" as ZonalReader
+}
+
+cloud "Ethernet" as ETH
+node "Central Compute" as Central {
+    rectangle "Connext Micro\nDDS DataReader" as Reader
+    rectangle "Connext Micro\nDDS DataWriter" as CentralWriter
+}
+
+ECU1 <--> CAN : CAN messages
+ECU2 <--> CAN : CAN messages
+ECUN <--> CAN : CAN messages
+CAN <--> COM : CAN frames
+COM <--> Gateway : COM signals
+Gateway --> Writer : queue and pack\nsignal variants
+Writer --> ETH : DDS samples\nshared topic / RTPS over UDP/IP
+ETH --> Reader : DDS samples\nRTPS over UDP/IP
+CentralWriter -left-> ETH : DDS samples\nRTPS over UDP/IP
+
+ETH -left-> ZonalReader : DDS samples
+ZonalReader -left-> Gateway : unpack signal variants
+@enduml

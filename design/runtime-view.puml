@@ -1,0 +1,41 @@
+@startuml runtime-view
+skin rose
+skinparam backgroundColor #FEFEFE
+autonumber
+
+participant "AUTOSAR COM" as COM
+participant "DdsCdd task" as DdsCdd
+participant "DDS DataWriter" as Writer
+participant "TcpIp MainFunction" as TcpIp
+participant "Central Compute\nDDS DataReader" as Central
+
+loop Each configured fast period (e.g. 5 ms)
+    COM -> DdsCdd : Provide signals with IsUpdated = true
+    DdsCdd -> DdsCdd : Group signal entries by CAN message
+    DdsCdd -> DdsCdd : Build DDS sample(s), max 64 KiB each
+
+    alt All pending messages fit in one sample
+        DdsCdd -> Writer : Write one DDS sample
+    else Pending data exceeds the sample limit
+        DdsCdd -> Writer : Write sample 1 with complete CAN messages
+        DdsCdd -> Writer : Write sample 2 with remaining complete messages
+        note right of Writer
+            Continue with additional samples if needed.
+            Never split one CAN message across samples.
+        end note
+    end
+
+    Writer -> TcpIp : Queue RTPS/UDP data
+    note over DdsCdd, TcpIp
+        DdsCdd and TcpIp are serviced on the configured fast period.
+        5 ms is an example target, not a finalized requirement.
+    end note
+    TcpIp -> Central : Transmit DDS sample(s)
+end
+
+note over Writer, Central
+    DDS sample fragmentation is not allowed.
+    The 64 KiB sample cap is separate from the Ethernet path MTU;
+    configure the transport so each sample fits its packet limit.
+end note
+@enduml

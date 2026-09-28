@@ -1,0 +1,27 @@
+@startuml safety-aspects
+skin rose
+skinparam backgroundColor #FEFEFE
+
+participant "Legacy ECU\nE2E producer" as Legacy
+box "Zonal Controller: black channel"
+    participant "AUTOSAR COM" as COM
+    participant "DdsCdd / Connext Micro" as Gateway
+end box
+participant "DDS / Ethernet" as Network
+participant "Central Compute\nE2E consumer" as Central
+
+Legacy -> COM : CAN message M\nprotected signals + counter + CRC
+COM -> Gateway : COM signals belonging to M\nincluding counter and CRC
+note over COM, Gateway
+  Forward protected content unchanged.
+  Do not validate or regenerate E2E data.
+end note
+Gateway -> Network : DDS sample with M's signal entries\nIDs and message association retained
+Network -> Central : DDS sample
+Central -> Central : Reconstruct protected representation\nvalidate CRC, counter, and freshness
+
+note over Gateway, Central
+  Keep each protected message's entries together
+  and preserve their order across samples.
+end note
+@enduml
