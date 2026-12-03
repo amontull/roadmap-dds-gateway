@@ -1,0 +1,73 @@
+@startuml data-model-aggregation
+skin rose
+skinparam backgroundColor #FEFEFE
+left to right direction
+
+package "CAN / AUTOSAR COM" {
+    class "CAN Message A" as CANMessageA {
+        can_id
+    }
+    class "COM Signal A1" as COMSignalA1 {
+        signal_id
+        value
+    }
+    class "COM Signal A2" as COMSignalA2 {
+        signal_id
+        value
+    }
+    class "CAN Message B" as CANMessageB {
+        can_id
+    }
+    class "COM Signal B1" as COMSignalB1 {
+        signal_id
+        value
+    }
+    CANMessageA *-- COMSignalA1 : contains
+    CANMessageA *-- COMSignalA2 : contains
+    CANMessageB *-- COMSignalB1 : contains
+}
+
+package "DDS topic" {
+    class "DDS Sample" as DDSSample {
+        signalA1: SignalEntry1
+        signalA2: SignalEntry2
+        signalB1: SignalEntryB1
+        ...
+        signalN: SignalEntryN
+    }
+    class "SignalEntry" as SignalEntry {
+        signal_id: uint16
+        value: SignalType
+
+        [optional]
+        sensor_id: uint16
+    }
+    DDSSample "1" *-- "0..*" SignalEntry : 1 sample / multiple signals
+}
+
+class "DDS DataWriter" as DataWriter
+class "DDS DataReader" as DataReader
+class "Predefined QoS Profile" as QoSProfile
+DataWriter --> DDSSample : write
+DataReader --> DDSSample : read
+QoSProfile <.. DataWriter : configured with
+QoSProfile <.. DataReader : configured with
+COMSignalA1 ..> DDSSample : entry A1
+COMSignalA2 ..> DDSSample : entry A2
+COMSignalB1 ..> DDSSample : entry B1
+note top of DDSSample
+  Example: signals from messages A and B
+  are grouped into one sample, with a
+  Signal Entry for each signal: A1, A2, B1.
+end note
+
+note bottom of SignalEntry
+  Entry IDs identify signals within
+  the sample, not DDS instances.
+end note
+
+note bottom of QoSProfile
+  One set of QoS settings per
+  aggregation group.
+end note
+@enduml

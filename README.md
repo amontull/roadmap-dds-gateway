@@ -21,7 +21,6 @@
 The motivation behind the DDS Gateway is to bridge the communication gap between legacy CAN-based ECUs and modern central compute units using DDS.
 AUTOSAR supports routing of CAN messages to Ethernet through the PduR module, however signals need to be translated into a format compatible with DDS, which is where the DDS Gateway comes into play.
 
-
 ## References
 
 - [RTI Connext Micro AUTOSAR architecture example](https://community.rti.com/static/documentation/connext-micro/current/doc/html/appendices/autosar_architecture.html): example DdsCdd runnables, scheduling, and TcpIp integration; not a universal COM-to-DDS timing guarantee.
@@ -29,7 +28,7 @@ AUTOSAR supports routing of CAN messages to Ethernet through the PduR module, ho
 
 ## Use cases
 
-- **[UC_1] Gateway runs in an Autosar Classic, Connext Micro setup (DdsCdd)**
+- **[UC_1] Gateway runs in an Autosar Classic, Connext Micro 4 setup (DdsCdd)**
 
     Reference architecture for developing this concept is based on the assumption that
     this Gateway will run on top of an Autosar COM stack and Connext Micro implementations.
@@ -37,31 +36,24 @@ AUTOSAR supports routing of CAN messages to Ethernet through the PduR module, ho
 - **[UC_2] DDS Gateway supports deployment at Zonal controller side**
 
     Design supports the deployment at the Zonal controller side, assuming that this Gateway is meant to route CAN messages from/to Legacy ECU's to/from DDS messages to the Central Compute Unit, from within the Zonal Controller.
-
     *(Legacy ECU) CAN ---> (Zonal Controller) CAN2DDS ---> (Central Compute) DDS*
 
-- **[UC_3] DDS Gateway supports deployment at Central Compute side**
 
-    Customers might decide to use the Routing capabilities of PduR module to route CAN messages to the Ethernet on the Zonal controller side. However the DDS Gateway would still be necessary to translate those signal based Ethernet messages into DDS-compatible formats at the Destination.
-
-    *(Legacy ECU) CAN ---> (Zonal Controller) CAN2ETH PduRouting ---> (Central Compute) ETH2DDS*
-
-- **[UC_4] Gateway on Zonal controller assumes certain End-2-End latency**
+- **[UC_3] Gateway on Zonal controller assumes certain End-2-End latency**
     
     Certain latency from TX frame on `Legacy ECU` to RX frame on `Central Compute`is assumed.
     Fast forward all traffic would lead to CPU ISR runtime overhead on Zonal Controller side.
 
-- **[UC_5] Gateway supports all Signal based traffic classes**
+- **[UC_4] Gateway supports all Signal based traffic classes**
 
     Cyclic, Event, Request-Response, E2E, Multiplexed and Signal-Grouped messages shall be supported by a cohesive data model.
 
-- **[UC_6] Gateway optimizes Bandwidth and Resources utilization**
+- **[UC_5] Gateway optimizes Bandwidth and Resources utilization**
 
     Data model shall be designed with Bandwidth and resources utilization in mind.
-
     *(Otherwise why not just route the CAN messages directly to the Ethernet without any optimization - PduR would do that out of the box)*
-    
-- **[UC_7] Seamless generation out of Autosar Arxml models and formats**
+
+- **[UC_6] Seamless generation out of Autosar Arxml models and formats**
 
 
 ## Technical Concept
@@ -69,38 +61,106 @@ AUTOSAR supports routing of CAN messages to Ethernet through the PduR module, ho
 
 ### Deployment View
 
-#### UC_2: Gateway at Zonal Controller
-
 Gateway is deployed in the AUTOSAR Classic Zonal Controller, forwarding COM signals to Central Compute as DDS samples and translating DDS data back to CAN.
 
 ![UC_2 deployment view: gateway at Zonal Controller](out/deployment-view.svg)
 
 [PlantUML source](design/deployment-view.puml)
 
-#### UC_3: Gateway at Central Compute
-
-CAN data is routed to Ethernet from the Zonal Controller using PduR mechanisms. It is then sent to a gateway at Central Compute, where it is translated to DDS.
-
-![UC_3 deployment view: gateway at Central Compute](out/deployment-view-uc3-central-compute.svg)
-
-[PlantUML source](design/deployment-view-uc3-central-compute.puml)
-
 ### Data Model
+
+#### Structural Data Model
 
 The goal of the Gateway data model is to efficiently map CAN signals to DDS samples while preserving signal identities and their association with the original CAN messages.
 
 The payload versus overhead trade-off is considered in the design, ensuring efficient use of bandwidth while maintaining signal traceability.
 
+> **Note: Weak vs Strong typing**
+>
+> It is important to mention, that in both approaches mentioned in this document 
+> it is possible to use either **strong** typing mechanisms, or **weak** typing.
+>
+> Both approaches have their own strengths and weaknesses that have been already 
+> described in this [document](https://docs.google.com/spreadsheets/d/19daU6faYGmnw_fMN_7jhoCiIzFWhElk9toOv48oExh8/edit?gid=0#gid=0) 
+> , so their discussion is not in the focus of this document. 
 
-![Data model](out/data-model.svg)
+##### Option 1: Signal Instances
 
-[PlantUML source](design/data-model.puml)
+Given a predefined set of QoS patterns, we can define a one-to-one mapping between CAN signals and DDS instances.
+All signals matching a specific QoS pattern can use the corresponding DW/DR QoS profile.
+
+This approach assumes batching is available; otherwise, the payload-to-overhead ratio would be too low for efficient bandwidth utilization.
+
+For similar signals (such as data from multiple position sensors), this approach can also use additional keys in the data types to improve resource usage.
+This approach can also be implemented by defining one basic topic of each basic type, and using the **signal_id** as key to identify each of the instances.
+
+The signal entry can include an optional `sensor_id`. The predefined QoS profile configures the DDS DataWriter and DataReader, not the sample itself.
+
+![Data model](out/data-model-single.svg)
+
+| Pros | Cons |
+| --- | --- |
+| Easy to get started with, making it suitable for initial prototyping. | Visualization and debugging are less convenient. |
+| Lower resource consumption, specially when using Weak Types. | Batching is required in Micro. |
+| | Timing inconsistencies can occur when signals that arrived in the same period are split across different batches. |
+
+
+##### Option 2: Signal aggregation
+
+This approach combines multiple signals into the same topic, regardless of whether they belong to different messages.
+
+Signals can be grouped based on:
+- Similarity of QoS patterns (data behaviour), or
+- The model semantics expected by Central Compute.
+
+The DDS DataWriter and DataReader are configured with a predefined QoS profile for the aggregated topic.
+
+![Data model](out/data-model-aggregation.svg)
 
 > **Note: Autosar approach**
 >
 > AUTOSAR COM stacks provide direct access to individual signals regardless of their grouping in CAN messages.
 > Same applies to Application SW-C's accessing signals via AUTOSAR COM.
 > For this reason, the data model allows grouping of multiple signals of different CAN messages into a single DDS sample, while still preserving individual signal identities and their association with the original CAN messages.
+
+
+| Pros | Cons |
+| --- | --- |
+| Model semantics aligned with the system architecture. | Requires a more complex design. |
+| Better bandwidth utilization without batching. | Requires a custom signal-to-topic mapping in the DdsCdd_Gateway. |
+| Timing coherence between signals, which can be bundled together in the same instance. | |
+
+
+
+#### Behavioural Data Model
+
+**Example mappings only.** Adapt the settings to each use case's loss tolerance, freshness budget and available resources. These are [DDS policies](https://www.omg.org/spec/DDS/1.4), not predefined RTI profiles; verify [support in the target Connext Micro build](https://community.rti.com/static/documentation/connext-micro/current/doc/html/migrating.html#qos-policies).
+
+| CAN traffic pattern | `reliability.kind` | `history.kind`, `depth` | `deadline.period` | `durability.kind` | `liveliness.kind` | `time_based_filter.minimum_separation` | `lifespan.duration` | `ownership.kind` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Cyclic state (temperature) | `BEST_EFFORT_RELIABILITY_QOS` | `KEEP_LAST_HISTORY_QOS`, 1 | Period + jitter | `VOLATILE_DURABILITY_QOS` | `AUTOMATIC_LIVELINESS_QOS` | 0; increase if decimation is allowed | State validity window | `SHARED_OWNERSHIP_QOS` |
+| On-change state (current mode) | `RELIABLE_RELIABILITY_QOS` | `KEEP_LAST_HISTORY_QOS`, 1 | Infinite | `TRANSIENT_LOCAL_DURABILITY_QOS` for late joiners | `AUTOMATIC_LIVELINESS_QOS` | 0 | Infinite if valid until changed | `SHARED_OWNERSHIP_QOS` |
+| Discrete event (button press) | `RELIABLE_RELIABILITY_QOS` | `KEEP_LAST_HISTORY_QOS`, N | Infinite | `VOLATILE_DURABILITY_QOS` | `AUTOMATIC_LIVELINESS_QOS` | 0 | Finite or Infinite (depending on function) | `SHARED_OWNERSHIP_QOS` |
+| On-change state with cyclic refresh | `BEST_EFFORT_RELIABILITY_QOS` if the next refresh suffices; otherwise `RELIABLE_RELIABILITY_QOS` | `KEEP_LAST_HISTORY_QOS`, 1 | Max refresh interval + jitter | `VOLATILE_DURABILITY_QOS` | `AUTOMATIC_LIVELINESS_QOS` | 0 | State validity window | `SHARED_OWNERSHIP_QOS` |
+| Request/reply (parameter read) | `RELIABLE_RELIABILITY_QOS` | `KEEP_LAST_HISTORY_QOS`, N | Infinite | `VOLATILE_DURABILITY_QOS` | `AUTOMATIC_LIVELINESS_QOS` | 0 | Remaining transaction validity | `SHARED_OWNERSHIP_QOS` |
+
+
+##### E2E protection
+
+There are 2 main strategies that can be followed when mapping the behaviour of Signal based E2E protection to DDS traffic.
+
+The approach taken is an independent of factor: a cyclic or event-driven group can use either strategy below.
+
+| Strategy | Zonal gateway | Central compute and safety trade-off |
+| --- | --- | --- |
+| **E2E tunneling (black channel)** | Pack the original protected group, CRC and sequence counter into DDS unchanged. Preserve each occurrence; do not coalesce it with a later update. | The HPC safety island verifies the original AUTOSAR E2E profile. The forwarding path may remain QM if justified by the safety case, reducing zonal qualification effort. DDS Deadline and Liveliness are health monitors, not E2E checks. |
+| **Protocol termination and translation** | Validate the CAN E2E header before removing it, convert the value to physical units (e.g., `float32` rad/s), then apply a new safety E2E wrapper for the DDS leg. | The HPC verifies the new protection and consumes a sensor-independent interface. The gateway now has allocated ASIL responsibilities. RTI Connext Cert may support the safety case; DDS Security can add cybersecurity protection but does not replace safety E2E. |
+
+##### Priority handling: CAN arbitration to Ethernet TSN
+
+For standard CAN data frames contending at the same time, `0x050` wins arbitration over `0x400`. DDS over UDP/IP does not inherit that ordering. Group DataWriters by priority band using distinct Publishers or transport instances; separate Publishers alone do not isolate queues.
+
+Map the DDS [`TransportPriority` hint](https://community.rti.com/static/documentation/connext-micro/current/doc/html/programmersguide/transport_priority.html) to IP DSCP where supported, then configure the NIC and switches to map traffic to VLAN PCP and egress queues. **Example bands:** PCP 6/7 for safety/control, 4/5 for events/state, and 0/1 for diagnostics/logging. Reserve bands per vehicle network policy; time-scheduled control traffic also requires an IEEE 802.1Qbv gate schedule, not just a PCP marking.
 
 ### Runtime View
 
@@ -115,7 +175,7 @@ DDS sample fragmentation is not allowed. If pending data exceeds the configured 
 
 ### Safety Aspects
 
-For E2E-protected CAN messages, the Zonal Controller and DDS Gateway act as a **black channel**: they forward the COM signals belonging to the message, including its E2E counter and CRC, without checking, recalculating, or changing the protected content. The originating ECU produces the protection data; the central compute endpoint reconstructs the protected representation and performs E2E validation. The same principle applies in the reverse direction when central compute is the producer.
+The diagram below illustrates the **tunneling strategy** described in [Signal groups and E2E protection](#signal-groups-and-e2e-protection). The originating ECU produces the protection data; the central compute endpoint reconstructs the protected representation and performs E2E validation. The same principle applies in the reverse direction when central compute is the producer.
 
 Packing into DDS must preserve each protected message's boundary, signal identity, exact protected values, and sequence, even when one DDS sample contains signals from several CAN messages. Protected updates must not be silently dropped, merged, or reordered. Whether COM exposes everything needed to reconstruct the protected byte representation at the destination is a design constraint to verify; a signal ID and CAN message ID alone may not distinguish repeated occurrences of the same message.
 

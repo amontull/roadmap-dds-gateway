@@ -1,0 +1,59 @@
+@startuml data-model-single
+skin rose
+skinparam backgroundColor #FEFEFE
+left to right direction
+
+package "CAN / AUTOSAR COM" {
+    class "CAN Message" as CANMessage {
+        can_id
+    }
+    class "COM Signal" as COMSignal {
+        signal_id
+        value
+    }
+    CANMessage "1" *-- "1..*" COMSignal : contains
+}
+
+package "DDS topic" {
+    class "DDS Sample" as DDSSample {
+        signal: SignalEntry
+    }
+    class "SignalEntry" as SignalEntry {
+        signal_id: uint16 <<key>> 
+        value: SignalType
+
+        [optional]
+        sensor_id: uint16 <<key>>
+
+    }
+    ' class "SignalType" as SignalType <<union>> {
+    '     boolean
+    '     integer
+    '     float
+    '     bytes
+    ' }
+    DDSSample "1" *-- "1" SignalEntry : 1 sample / 1 signal
+    ' SignalEntry "1" *-- "1" SignalType : active variant
+}
+
+DataWriter --> DDSSample : write
+DataReader --> DDSSample : read
+
+class "DDS DataWriter" as DataWriter
+class "DDS DataReader" as DataReader
+class "Predefined QoS Profile" as QoSProfile
+QoSProfile <.. DataWriter : configured with
+QoSProfile <.. DataReader : configured with
+COMSignal ..> DDSSample : 1 to 1 mapping
+note top of DDSSample
+  One signal per DDS instance.
+  Samples with the same signal_id
+  are updates to that instance.
+  Batching can reduce transport overhead.
+end note
+
+note bottom of QoSProfile
+    One set of QoS settings per 
+    CAN messaging pattern.
+end note
+@enduml
