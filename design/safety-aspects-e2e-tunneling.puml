@@ -1,4 +1,4 @@
-@startuml safety-aspects
+@startuml safety-aspects-e2e-tunneling
 skin rose
 skinparam backgroundColor #FEFEFE
 

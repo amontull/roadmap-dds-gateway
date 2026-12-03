@@ -86,21 +86,22 @@ The payload versus overhead trade-off is considered in the design, ensuring effi
 
 ##### Option 1: Signal Instances
 
-Given a predefined set of QoS patterns, we can define a one-to-one mapping between CAN signals and DDS instances.
+Given a predefined set of QoS patterns, we can define a one-to-one mapping between CAN signals and DDS instances.\
 All signals matching a specific QoS pattern can use the corresponding DW/DR QoS profile.
 
 This approach assumes batching is available; otherwise, the payload-to-overhead ratio would be too low for efficient bandwidth utilization.
 
-For similar signals (such as data from multiple position sensors), this approach can also use additional keys in the data types to improve resource usage.
-This approach can also be implemented by defining one basic topic of each basic type, and using the **signal_id** as key to identify each of the instances.
+This approach could also define one basic topic of each basic type, and use the ``signal_id`` as the key to identify each of the instances.
 
-The signal entry can include an optional `sensor_id`. The predefined QoS profile configures the DDS DataWriter and DataReader, not the sample itself.
+In addition to this, also, for similar signals (such as data from multiple position sensors), this approach can also use additional keys in the data types to improve resource usage. \
+For example by adding an ``<optional> sensor_id`` key in the topic.
+
 
 ![Data model](out/data-model-single.svg)
 
 | Pros | Cons |
 | --- | --- |
-| Easy to get started with, making it suitable for initial prototyping. | Visualization and debugging are less convenient. |
+| Easy to get started with, making it suitable for initial prototyping. | Visualization and debugging are less convenient (no system semantics). |
 | Lower resource consumption, specially when using Weak Types. | Batching is required in Micro. |
 | | Timing inconsistencies can occur when signals that arrived in the same period are split across different batches. |
 
@@ -110,10 +111,12 @@ The signal entry can include an optional `sensor_id`. The predefined QoS profile
 This approach combines multiple signals into the same topic, regardless of whether they belong to different messages.
 
 Signals can be grouped based on:
-- Similarity of QoS patterns (data behaviour), or
-- The model semantics expected by Central Compute.
+- Similarity of QoS patterns (data behaviour), or/and
+- The model semantics expected by the System Designer (Central Compute friendly).
 
 The DDS DataWriter and DataReader are configured with a predefined QoS profile for the aggregated topic.
+
+Note that if **strong typing** is used, in this approach we loose the capability of keying the instances by ``signal_id`` or ``sensor_id``.
 
 ![Data model](out/data-model-aggregation.svg)
 
@@ -128,13 +131,19 @@ The DDS DataWriter and DataReader are configured with a predefined QoS profile f
 | --- | --- |
 | Model semantics aligned with the system architecture. | Requires a more complex design. |
 | Better bandwidth utilization without batching. | Requires a custom signal-to-topic mapping in the DdsCdd_Gateway. |
-| Timing coherence between signals, which can be bundled together in the same instance. | |
+| Timing coherence between signals, which can be bundled together in the same instance. | More resource intensive (more instances) |
 
 
 
 #### Behavioural Data Model
 
-**Example mappings only.** Adapt the settings to each use case's loss tolerance, freshness budget and available resources. These are [DDS policies](https://www.omg.org/spec/DDS/1.4), not predefined RTI profiles; verify [support in the target Connext Micro build](https://community.rti.com/static/documentation/connext-micro/current/doc/html/migrating.html#qos-policies).
+One of the most important benefits of migrating from signal based communication to a data-centric design, is the capabality of modelling 
+the behaviour of your data, decoupled from your application development.
+
+Here you will find an example proposal of different QoS settings depending on different CAN communication patterns.
+
+**Example mappings only.** To be adapted each use case's loss tolerance, freshness budget and available resources. 
+
 
 | CAN traffic pattern | `reliability.kind` | `history.kind`, `depth` | `deadline.period` | `durability.kind` | `liveliness.kind` | `time_based_filter.minimum_separation` | `lifespan.duration` | `ownership.kind` |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -144,17 +153,22 @@ The DDS DataWriter and DataReader are configured with a predefined QoS profile f
 | On-change state with cyclic refresh | `BEST_EFFORT_RELIABILITY_QOS` if the next refresh suffices; otherwise `RELIABLE_RELIABILITY_QOS` | `KEEP_LAST_HISTORY_QOS`, 1 | Max refresh interval + jitter | `VOLATILE_DURABILITY_QOS` | `AUTOMATIC_LIVELINESS_QOS` | 0 | State validity window | `SHARED_OWNERSHIP_QOS` |
 | Request/reply (parameter read) | `RELIABLE_RELIABILITY_QOS` | `KEEP_LAST_HISTORY_QOS`, N | Infinite | `VOLATILE_DURABILITY_QOS` | `AUTOMATIC_LIVELINESS_QOS` | 0 | Remaining transaction validity | `SHARED_OWNERSHIP_QOS` |
 
+> **Warning**
+>
+> Note that in Connext Micro, ``lifespan`` and ``time_based_filter`` QoS settings are not currently supported yet.
 
 ##### E2E protection
 
 There are 2 main strategies that can be followed when mapping the behaviour of Signal based E2E protection to DDS traffic.
 
-The approach taken is an independent of factor: a cyclic or event-driven group can use either strategy below.
+The approach taken is an independent decision: a cyclic or event-driven group can use either strategy below.
 
 | Strategy | Zonal gateway | Central compute and safety trade-off |
 | --- | --- | --- |
 | **E2E tunneling (black channel)** | Pack the original protected group, CRC and sequence counter into DDS unchanged. Preserve each occurrence; do not coalesce it with a later update. | The HPC safety island verifies the original AUTOSAR E2E profile. The forwarding path may remain QM if justified by the safety case, reducing zonal qualification effort. DDS Deadline and Liveliness are health monitors, not E2E checks. |
-| **Protocol termination and translation** | Validate the CAN E2E header before removing it, convert the value to physical units (e.g., `float32` rad/s), then apply a new safety E2E wrapper for the DDS leg. | The HPC verifies the new protection and consumes a sensor-independent interface. The gateway now has allocated ASIL responsibilities. RTI Connext Cert may support the safety case; DDS Security can add cybersecurity protection but does not replace safety E2E. |
+| **Protocol translation** | Validate the CAN E2E header before removing it, convert the value to physical units (e.g., `float32` rad/s), then apply a new safety E2E DDS Profile snippet. | The Connext instance in the Central Compute side will veryfit and detect any integrity or freshness errors associated to the exchanged data. a sensor-independent interface. The gateway now has allocated ASIL responsibilities. RTI Connext Cert and the use of a separate Participant (with enabled CRC) is needed |
+
+For more details on both options, see [Safety Aspects](#safety-aspects).
 
 ##### Priority handling: CAN arbitration to Ethernet TSN
 
@@ -170,8 +184,6 @@ DDS sample fragmentation is not allowed. If pending data exceeds the configured 
 
 ![Runtime view](out/runtime-view.svg)
 
-[PlantUML source](design/runtime-view.puml)
-
 
 ### Safety Aspects
 
@@ -179,9 +191,11 @@ The diagram below illustrates the **tunneling strategy** described in [Signal gr
 
 Packing into DDS must preserve each protected message's boundary, signal identity, exact protected values, and sequence, even when one DDS sample contains signals from several CAN messages. Protected updates must not be silently dropped, merged, or reordered. Whether COM exposes everything needed to reconstruct the protected byte representation at the destination is a design constraint to verify; a signal ID and CAN message ID alone may not distinguish repeated occurrences of the same message.
 
-![E2E black-channel forwarding](out/safety-aspects.svg)
+![E2E black-channel forwarding](out/safety-aspects-e2e-tunneling.svg)
 
-[PlantUML source](design/safety-aspects.puml)
+The [protocol translation diagram](design/safety-aspects-protocol-translation.puml) shows the alternative: the gateway validates the original CAN E2E protection and publishes translated data through a separate CRC-enabled Connext Cert Participant. Its DDS QoS settings are examples, not a replacement for an application E2E profile or a safety case. **Internal only.**
+
+![E2E black-channel forwarding](out/safety-aspects-protocol-translation.svg)
 
 ### Security Aspects
 

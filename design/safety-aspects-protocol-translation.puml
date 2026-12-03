@@ -1,0 +1,51 @@
+@startuml safety-aspects-protocol-translation
+skin rose
+skinparam backgroundColor #FEFEFE
+
+title E2E protocol translation (internal only)
+
+participant "Legacy ECU\nE2E producer" as Legacy
+box "Zonal Controller: safety responsibility"
+    participant "AUTOSAR COM" as COM
+    participant "DdsCdd Gateway\nE2E validation + translation" as Gateway
+    participant "Connext Cert\nseparate CRC-enabled Participant\nDataWriter" as Writer
+end box
+participant "DDS / Ethernet\nRTPS over UDP" as Network
+box "Central Compute"
+    participant "Connext Cert\nCRC-enabled Participant\nDataReader" as Reader
+    participant "Safety consumer" as Central
+end box
+
+Legacy -> COM : CAN message M\nprotected signals + counter + CRC
+COM -> Gateway : Protected content and E2E metadata
+Gateway -> Gateway : Validate original CAN E2E profile\nincluding CRC, counter and freshness
+alt Original E2E validation succeeds
+    Gateway -> Gateway : Remove original E2E header\ntranslate signals to physical values
+    Gateway -> Writer : Write translated DDS sample
+    Writer -> Network : RTPS message with CRC
+    Network -> Reader : RTPS message
+    Reader -> Reader : Check required RTPS CRC\nand DDS sequence / writer identity
+    Reader -> Central : Deliver accepted DDS sample
+    Central -> Central : Check application freshness and validity
+else Original E2E validation fails
+    Gateway -> Gateway : Reject or handle invalid data\naccording to safety requirements
+end
+
+note over COM, Gateway
+  The gateway needs the original protected representation
+  and E2E metadata to validate before translation.
+  The gateway is part of the safety path.
+end note
+
+note over Writer, Reader
+  Example DDS leg: UDP; RTPS CRC enabled at both participants,
+  checked and required on receive.
+
+  Writer and reader: RELIABLE; KEEP_LAST history.
+  Manage lost sample scenarios appropriately on receiver side.
+  For on-change state and late joiners: TRANSIENT_LOCAL.
+  DEADLINE detects missed expected updates; choose its period
+  for the use case and handle the reader's deadline event.
+end note
+
+@enduml
