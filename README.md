@@ -3,13 +3,19 @@
 
 ## Table of Contents
 
-- [Motivation](#motivation-and-overview)
+- [Motivation and Overview](#motivation-and-overview)
 - [References](#references)
 - [Use cases](#use-cases)
 - [Technical Concept](#technical-concept)
     - [Deployment View](#deployment-view)
     - [Data Model](#data-model)
-    - [Dynamic View](#dynamic-view)
+        - [Structural Data Model](#structural-data-model)
+            - [Option 1: Signal Instances](#option-1-signal-instances)
+            - [Option 2: Signal aggregation](#option-2-signal-aggregation)
+        - [Behavioural Data Model](#behavioural-data-model)
+            - [E2E protection](#e2e-protection)
+            - [Priority handling: CAN arbitration to Ethernet TSN](#priority-handling-can-arbitration-to-ethernet-tsn)
+    - [Runtime View](#runtime-view)
     - [Safety Aspects](#safety-aspects)
     - [Security Aspects](#security-aspects)
     - [Integration Details](#integration-details)
@@ -118,7 +124,7 @@ Signals can be grouped based on:
 The DDS DataWriter and DataReader are configured with a predefined QoS profile for the aggregated topic.
 
 Note that if **strong typing** is used, in this approach we loose the capability of keying the instances by ``signal_id`` or ``sensor_id``.
-However, the system description semantics, the flexibility are much improved.
+However, the system description semantics and flexibility are much improved.
 
 ![Data model](out/data-model-aggregation-strong.svg)
 
