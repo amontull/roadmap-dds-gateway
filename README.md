@@ -102,8 +102,9 @@ For example by adding an ``<optional> sensor_id`` key in the topic.
 | Pros | Cons |
 | --- | --- |
 | Easy to get started with, making it suitable for initial prototyping. | Visualization and debugging are less convenient (no system semantics). |
-| Lower resource consumption, specially when using Weak Types. | Batching is required in Micro. |
-| | Timing inconsistencies can occur when signals that arrived in the same period are split across different batches. |
+| Lower memory consumption, specially when using Weak Types. | Batching is required in Micro. |
+| System agnostic | Timing inconsistencies can occur when signals that arrived in the same period are split across different batches. |
+| | Bad bandwidth utilization depending on setup |
 
 
 ##### Option 2: Signal aggregation
@@ -117,10 +118,12 @@ Signals can be grouped based on:
 The DDS DataWriter and DataReader are configured with a predefined QoS profile for the aggregated topic.
 
 Note that if **strong typing** is used, in this approach we loose the capability of keying the instances by ``signal_id`` or ``sensor_id``.
+However, the system description semantics, the flexibility are much improved.
 
 ![Data model](out/data-model-aggregation-strong.svg)
 
-[Weak-typing aggregation diagram (PlantUML source)](design/data-model-aggregation-weak.puml): the sample contains a sequence of generic signal entries rather than semantic data groups. Sequence support and bounds depend on the target integration.
+On the other side, when **weak typing** is used, keys can be used again, but the sample contains a sequence of generic signal entries rather than semantic data groups.\
+Also, unbounded sequence support and weak typing mechanisms depend on the target integration.
 
 ![Data model](out/data-model-aggregation-weak.svg)
 
@@ -134,7 +137,7 @@ Note that if **strong typing** is used, in this approach we loose the capability
 
 | Pros | Cons |
 | --- | --- |
-| Model semantics aligned with the system architecture. | Requires a more complex design. |
+| Model semantics aligned with the system architecture. | Extra initial design efforts |
 | Better bandwidth utilization without batching. | Requires a custom signal-to-topic mapping in the DdsCdd_Gateway. |
 | Timing coherence between signals, which can be bundled together in the same instance. | More resource intensive (more instances) |
 
