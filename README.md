@@ -10,8 +10,8 @@
     - [Deployment View](#deployment-view)
     - [Data Model](#data-model)
         - [Structural Data Model](#structural-data-model)
-            - [Option 1: Signal Instances](#option-1-signal-instances)
-            - [Option 2: Signal aggregation](#option-2-signal-aggregation)
+            - [Option 1: Similar Signal Channel](#option-1-similar-signal-channel)
+            - [Option 2: Signal Composition](#option-2-signal-composition)
         - [Behavioural Data Model](#behavioural-data-model)
             - [E2E protection](#e2e-protection)
             - [Priority handling: CAN arbitration to Ethernet TSN](#priority-handling-can-arbitration-to-ethernet-tsn)
@@ -90,10 +90,10 @@ The payload versus overhead trade-off is considered in the design, ensuring effi
 > described in this [document](https://docs.google.com/spreadsheets/d/19daU6faYGmnw_fMN_7jhoCiIzFWhElk9toOv48oExh8/edit?gid=0#gid=0) 
 > , so their discussion is not in the focus of this document. 
 
-##### Option 1: Signal Instances
+##### Option 1: Similar Signal Channel
 
 Given a predefined set of QoS patterns, we can define a one-to-one mapping between CAN signals and DDS instances.\
-All signals matching a specific QoS pattern can use the corresponding DW/DR QoS profile.
+All signals matching a specific QoS pattern (data behaviour) can use the corresponding DW/DR QoS profile.
 
 This approach assumes batching is available; otherwise, the payload-to-overhead ratio would be too low for efficient bandwidth utilization.
 
@@ -113,7 +113,7 @@ For example by adding an ``<optional> sensor_id`` key in the topic.
 | | Bad bandwidth utilization depending on setup |
 
 
-##### Option 2: Signal aggregation
+##### Option 2: Signal Composition
 
 This approach combines multiple signals into the same topic, regardless of whether they belong to different messages.
 
@@ -151,21 +151,20 @@ Also, unbounded sequence support and weak typing mechanisms depend on the target
 
 #### Behavioural Data Model
 
-One of the most important benefits of migrating from signal based communication to a data-centric design, is the capabality of modelling 
-the behaviour of your data, decoupled from your application development.
+The behavioural data model describes how data is communicated independently of its structure. It identifies Streaming (Best Effort and Reliable), Event, Status, Configuration, Request and Response profiles.
 
-Here you will find an example proposal of different QoS settings depending on different CAN communication patterns.
+The following are **proposed starting points**, not confirmed definitions of those profiles. The profile names alone do not specify update frequency, loss tolerance or late-joiner requirements. Adapt the settings to each use case and the exact Connext Micro version and transport.
 
-**Example mappings only.** To be adapted each use case's loss tolerance, freshness budget and available resources. 
+| Profile | Example assumption | `reliability.kind` | `history.kind`, `depth` | `deadline.period` | `durability.kind` | `liveliness.kind` | `lifespan.duration` (tbd) | `time_based_filter.minimum_separation` (tbd) | `ownership.kind` |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Streaming: Best Effort | Periodic measurements; some loss is acceptable (temperature readings) | `BEST_EFFORT` | `KEEP_LAST`, 1 if only the latest value matters | Period + jitter, if periodic | `VOLATILE` | `AUTOMATIC` | Measurement validity window | 0; increase only if decimation is allowed | `SHARED` |
+| Streaming: Reliable | Periodic measurements; retransmission is needed (data recording) | `RELIABLE` | `KEEP_LAST`, N | Period + jitter, if periodic | `VOLATILE` | `AUTOMATIC` | Measurement validity window | 0; increase only if decimation is allowed | `SHARED` |
+| Event | Discrete occurrences; intermediate events matter (brake signal) | `RELIABLE` | `KEEP_LAST`, N | Infinite unless periodic updates are required | `VOLATILE` | `AUTOMATIC` | Event validity window, if applicable | 0 | `SHARED` |
+| Status | Periodically refreshed status; only the latest value matters (battery charge level) | `BEST_EFFORT` or `RELIABLE` according to loss tolerance | `KEEP_LAST`, 1 | Refresh interval + jitter | `VOLATILE` | `AUTOMATIC` | Status validity window | 0; increase only if decimation is allowed | `SHARED` |
+| Configuration | Latest configuration is needed by late joiners (a temperature alarm threshold) | `RELIABLE` | `KEEP_LAST`, 1 | Infinite unless periodically refreshed | `TRANSIENT_LOCAL` | `AUTOMATIC` | Infinite if valid until changed; otherwise validity window | 0 | `SHARED` |
+| Request | A request is sent for each transaction (read a configuration parameter) | `RELIABLE` | `KEEP_LAST`, N | Infinite | `VOLATILE` | `AUTOMATIC` | Transaction validity window | 0 | `SHARED` |
+| Response | A response is sent for each transaction (return the requested parameter value) | `RELIABLE` | `KEEP_LAST`, N | Infinite | `VOLATILE` | `AUTOMATIC` | Transaction validity window | 0 | `SHARED` |
 
-
-| CAN traffic pattern | `reliability.kind` | `history.kind`, `depth` | `deadline.period` | `durability.kind` | `liveliness.kind` | `time_based_filter.minimum_separation` | `lifespan.duration` | `ownership.kind` |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Cyclic state (temperature) | `BEST_EFFORT_RELIABILITY_QOS` | `KEEP_LAST_HISTORY_QOS`, 1 | Period + jitter | `VOLATILE_DURABILITY_QOS` | `AUTOMATIC_LIVELINESS_QOS` | 0; increase if decimation is allowed | State validity window | `SHARED_OWNERSHIP_QOS` |
-| On-change state (current mode) | `RELIABLE_RELIABILITY_QOS` | `KEEP_LAST_HISTORY_QOS`, 1 | Infinite | `TRANSIENT_LOCAL_DURABILITY_QOS` for late joiners | `AUTOMATIC_LIVELINESS_QOS` | 0 | Infinite if valid until changed | `SHARED_OWNERSHIP_QOS` |
-| Discrete event (button press) | `RELIABLE_RELIABILITY_QOS` | `KEEP_LAST_HISTORY_QOS`, N | Infinite | `VOLATILE_DURABILITY_QOS` | `AUTOMATIC_LIVELINESS_QOS` | 0 | Finite or Infinite (depending on function) | `SHARED_OWNERSHIP_QOS` |
-| On-change state with cyclic refresh | `BEST_EFFORT_RELIABILITY_QOS` if the next refresh suffices; otherwise `RELIABLE_RELIABILITY_QOS` | `KEEP_LAST_HISTORY_QOS`, 1 | Max refresh interval + jitter | `VOLATILE_DURABILITY_QOS` | `AUTOMATIC_LIVELINESS_QOS` | 0 | State validity window | `SHARED_OWNERSHIP_QOS` |
-| Request/reply (parameter read) | `RELIABLE_RELIABILITY_QOS` | `KEEP_LAST_HISTORY_QOS`, N | Infinite | `VOLATILE_DURABILITY_QOS` | `AUTOMATIC_LIVELINESS_QOS` | 0 | Remaining transaction validity | `SHARED_OWNERSHIP_QOS` |
 
 > **Warning**
 >
