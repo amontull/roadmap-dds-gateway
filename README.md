@@ -118,7 +118,12 @@ The DDS DataWriter and DataReader are configured with a predefined QoS profile f
 
 Note that if **strong typing** is used, in this approach we loose the capability of keying the instances by ``signal_id`` or ``sensor_id``.
 
-![Data model](out/data-model-aggregation.svg)
+![Data model](out/data-model-aggregation-strong.svg)
+
+[Weak-typing aggregation diagram (PlantUML source)](design/data-model-aggregation-weak.puml): the sample contains a sequence of generic signal entries rather than semantic data groups. Sequence support and bounds depend on the target integration.
+
+![Data model](out/data-model-aggregation-weak.svg)
+
 
 > **Note: Autosar approach**
 >

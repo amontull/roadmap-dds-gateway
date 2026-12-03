@@ -28,21 +28,21 @@ package "CAN / AUTOSAR COM" {
 }
 
 package "DDS topic" {
-    class "DDS Sample" as DDSSample {
-        signalA1: SignalEntry1
-        signalA2: SignalEntry2
-        signalB1: SignalEntryB1
-        ...
-        signalN: SignalEntryN
+    package "DDS Sample" as DDSSample {
+        class "DataGroup1" {
+            signalA1: SignalEntry1
+        }
+        class "DataGroup2" {
+            signalA2: SignalEntry2
+            signalB1: SignalEntryB1
+        }
     }
+
     class "SignalEntry" as SignalEntry {
         signal_id: uint16
         value: SignalType
-
-        [optional]
-        sensor_id: uint16
     }
-    DDSSample "1" *-- "0..*" SignalEntry : 1 sample / multiple signals
+    DDSSample "1" *-- "1..*" SignalEntry : 1 sample / multiple signals
 }
 
 class "DDS DataWriter" as DataWriter
@@ -52,13 +52,13 @@ DataWriter --> DDSSample : write
 DataReader --> DDSSample : read
 QoSProfile <.. DataWriter : configured with
 QoSProfile <.. DataReader : configured with
-COMSignalA1 ..> DDSSample : entry A1
-COMSignalA2 ..> DDSSample : entry A2
-COMSignalB1 ..> DDSSample : entry B1
-note top of DDSSample
+COMSignalA1 ..> DataGroup1 : entry A1
+COMSignalA2 ..> DataGroup2 : entry A2
+COMSignalB1 ..> DataGroup2 : entry B1
+note bottom of DDSSample
   Example: signals from messages A and B
-  are grouped into one sample, with a
-  Signal Entry for each signal: A1, A2, B1.
+  are grouped into one sample, with system 
+  relevant semantics.
 end note
 
 note bottom of SignalEntry
